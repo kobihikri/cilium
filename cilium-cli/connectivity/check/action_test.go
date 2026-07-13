@@ -5,6 +5,7 @@ package check
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -158,6 +159,52 @@ func TestLostCurlExitCode(t *testing.T) {
 			code, lost := lostCurlExitCode(*bytes.NewBufferString(tt.stdout), *bytes.NewBufferString(tt.stderr))
 			assert.Equal(t, tt.wantLost, lost)
 			assert.Equal(t, tt.wantCode, code)
+		})
+	}
+}
+
+func TestIsExecTransportError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "nil error",
+			err:  nil,
+			want: false,
+		},
+		{
+			name: "konnectivity dial error is transport",
+			err:  errors.New("unable to upgrade connection: error dialing backend: proxy error from localhost:9443 while dialing 10.224.0.6:10250, code 503: 503 Service Unavailable"),
+			want: true,
+		},
+		{
+			name: "connection reset dialing backend is transport",
+			err:  errors.New("unable to upgrade connection: error dialing backend: read tcp 172.20.0.4:56964->172.20.0.2:10250: read: connection reset by peer"),
+			want: true,
+		},
+		{
+			name: "plain upgrade-connection failure is transport",
+			err:  errors.New("unable to upgrade connection: container not found"),
+			want: true,
+		},
+		{
+			// A real non-zero exit of the command that ran must NOT be retried.
+			name: "command exit code is not transport",
+			err:  errors.New("command terminated with exit code 1"),
+			want: false,
+		},
+		{
+			name: "generic error is not transport",
+			err:  errors.New("some other failure"),
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isExecTransportError(tt.err))
 		})
 	}
 }
